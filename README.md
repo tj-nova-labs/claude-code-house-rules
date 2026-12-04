@@ -1,45 +1,45 @@
-<p align="center"><img src="docs/hero.png" alt="claude-code-house-rules — house rules for Claude Code when you run many sessions a day" width="100%"></p>
+<p align="center"><img src="docs/header.png" alt="claude-code-house-rules" width="100%"></p>
 
-**Small, stdlib-only hooks that keep long-running, many-session Claude Code setups responsive, informed and recoverable. Every guard ships with the real failure it was written for, as a test.**
+<p align="center"><b>Drop-in, stdlib-only Python hooks for Claude Code that stop hanging Bash commands, keep MEMORY.md inside the part Claude Code loads, inject rules only when a prompt needs them, and repair transcripts broken by a bad image.</b></p>
 
-<p align="center"><a href="#quick-start">Quick start</a> · <a href="#whats-inside">What's inside</a> · <a href="#writing-rules">Writing rules</a> · <a href="#how-it-compares">Compare</a> · <a href="#faq">FAQ</a> · <a href="README.zh-CN.md">中文</a></p>
+<p align="center"><a href="https://github.com/tj-nova-labs/claude-code-house-rules/actions/workflows/ci.yml"><img src="https://github.com/tj-nova-labs/claude-code-house-rules/actions/workflows/ci.yml/badge.svg" alt="CI"></a></p>
 
-<p align="center"><img src="docs/demo.gif" alt="no_hang_guard refusing tail -f, then the 42-check test suite passing" width="100%"></p>
-
-## Why
-
-Run Claude Code all day across many sessions and the same things go wrong:
-
-- a command that never returns (`tail -f`, a polling loop, an ssh without a timeout) freezes a session for hours, and you never see its output;
-- `MEMORY.md` grows past the first 200 lines or 25 KB that Claude Code actually loads, and new lessons silently disappear;
-- one long rulebook pasted into every session gets truncated or ignored;
-- one image the API cannot process breaks a session for good, because the transcript is re-sent every turn.
+<p align="center"><a href="#quick-start">Quick start</a> · <a href="#hooks">Hooks</a> · <a href="#writing-rules">Writing rules</a> · <a href="#how-it-compares">Compare</a> · <a href="#faq">FAQ</a> · <a href="README.zh-CN.md">中文</a></p>
 
 ## Quick start
 
 ```bash
-git clone https://github.com/tj-nova-labs/claude-code-house-rules
-cd claude-code-house-rules
-python3 tests/run_tests.py      # 42 recorded good and bad cases
-./install.sh --settings         # copies to ~/.claude/house-rules and merges the hooks into ~/.claude/settings.json (backup kept)
+git clone https://github.com/tj-nova-labs/claude-code-house-rules && cd claude-code-house-rules
+python3 tools/try_hook.py no_hang_guard "tail -f /var/log/app.log"   # see a hook decide, no Claude Code needed
+./install.sh --dry-run                                               # what would be copied and merged
+./install.sh --settings                                              # install; ~/.claude/settings.json is backed up first
 ```
 
-Start a new session and run `/hooks` to see them. Every hook is independent: copy only the ones you want from [examples/settings.json](examples/settings.json).
+Prefer to start with one hook? Add this to `~/.claude/settings.json` and nothing else:
 
-## What's inside
+```json
+{ "hooks": { "PreToolUse": [ { "matcher": "Bash", "hooks": [
+  { "type": "command", "command": "python3 ~/.claude/house-rules/hooks/no_hang_guard.py", "timeout": 10 } ] } ] } }
+```
 
-| Piece | Event | What it does |
+<p align="center"><img src="docs/demo.gif" alt="try_hook.py showing no_hang_guard deny tail -f, then the regression suite" width="100%"></p>
+
+## Hooks
+
+| Hook | Event | What it does |
 |---|---|---|
-| `rule_router.py` | SessionStart, UserPromptSubmit | One `RULES.md`; delivers only the sections whose triggers match the prompt, each once per session. `--test` measures hits, misses and false positives. |
-| `once.py` | wraps any hook | Each paragraph of injected context reaches a session once, even when several hooks repeat it. Skips system-event prompts, resets after compaction, passes blocking exit codes through. |
-| `memory_nest.py` | Stop | Before `MEMORY.md` reaches the load limit, the oldest "Recently added" entries move to `MEMORY-2.md` (with a backup). |
-| `memory_recall.py` | UserPromptSubmit | Brings tier-2 memories back when the prompt is about them (keyword scoring, CJK aware). |
-| `no_hang_guard.py` | PreToolUse · Bash | Denies foreground commands that never return and says what to do instead. Override marker, logged. |
+| `no_hang_guard.py` | PreToolUse · Bash | Denies foreground commands that never return (`tail -f`, `watch`, `logs -f`, unbounded loops, `sleep 900`, ssh without a timeout) and says what to run instead. `# HOUSE_RULES_OVERRIDE=<reason>` lets one through and logs it. |
+| `memory_nest.py` | Stop | Claude Code loads only the first 200 lines or 25 KB of `MEMORY.md`. Before that limit, the oldest entries under a configurable heading move to `MEMORY-2.md`, with a backup. |
+| `memory_recall.py` | UserPromptSubmit | Brings entries from `MEMORY-2.md` back into context when the prompt is about them (CJK aware). |
+| `rule_router.py` | SessionStart, UserPromptSubmit | One `RULES.md`, many sections; delivers a section only when its triggers match the prompt, once per session. `--test` reports hits, misses and false positives. |
+| `once.py` | wraps any hook | Each paragraph of injected context reaches a session once, even when several hooks repeat it; skips system-event prompts; resets after compaction. |
 | `regex_guard.py` | PreToolUse · Bash | Warns before greps that backtrack catastrophically on long lines or have no timeout after a pipe. |
-| `write_verify.py` | PostToolUse · Bash | Checks every `>`, `>>`, `tee` target exists and is not empty, whatever the command echoed. |
-| `language_guard.py` | Stop | Asks for a rewrite when the final reply is not in your language (zh, ja, ko, ru, en, ...). Never loops. |
-| `tools/transcript_repair.py` | manual | Strips undecodable images and error cards from a session transcript, validates every line, keeps a backup. |
-| `tools/todo.py` | any session | A shared "remember this for later" inbox with the user's exact words. Nobody is woken up. File-locked. |
+| `write_verify.py` | PostToolUse · Bash | Checks that every `>`, `>>` and `tee` target exists and is not empty, whatever the command printed. |
+| `language_guard.py` | Stop | Asks for a rewrite once when the final reply is not in your language (zh, ja, ko, ru, en ...). |
+
+Tools: `tools/transcript_repair.py` strips undecodable images and error cards from a session transcript (dry run by default, validated, backed up) · `tools/todo.py` is a file-locked, append-only task inbox shared by concurrent sessions · `tools/try_hook.py` runs a hook on a command.
+
+Each hook is a short Python process: **12–13 ms median per invocation** (measured on Apple Silicon, Python 3.9, interpreter start included). No network access. State lives in `~/.claude/house-rules/state/`.
 
 ## Writing rules
 
@@ -49,36 +49,35 @@ Start a new session and run `/hooks` to see them. Every hook is independent: cop
 - Deploy only through scripts/deploy.sh; it keeps a rollback point.
 ```
 
-Triggers are case-insensitive regular expressions. `@session-start` sections are delivered at startup and once more after a compaction. Test triggers against real phrases before trusting them:
-
-```bash
-python3 ~/.claude/house-rules/hooks/rule_router.py --test my_phrases.json ~/.claude/house-rules/RULES.md
-```
+Triggers are case-insensitive regular expressions; `@session-start` sections are delivered at startup and once more after a compaction. Check triggers against real phrases: `python3 hooks/rule_router.py --test phrases.json RULES.md`.
 
 ## How it compares
 
-| | house-rules | destructive_command_guard, cc-safety-net | claude-code-japanese-guard | infrastructure showcases |
+| | house-rules | [destructive_command_guard](https://github.com/Dicklesworthstone/destructive_command_guard) | [cc-safety-net](https://github.com/kenryu42/cc-safety-net) | [claude-code-japanese-guard](https://github.com/minorun365/claude-code-japanese-guard) |
 |---|---|---|---|---|
-| Focus | hangs, memory limits, rule delivery, recovery | destructive commands | reply language (Japanese) | skill activation patterns |
-| Language guard | any script (zh, ja, ko, ru, en ...) | — | Japanese | — |
-| Memory that stays inside the load limit | yes | — | — | — |
+| Blocks commands that never return | yes | — | — | — |
+| Blocks destructive commands | — | yes | yes | — |
+| Keeps MEMORY.md inside the load limit | yes | — | — | — |
+| Rules delivered by topic | yes | — | — | — |
+| Reply-language guard | any script | — | — | Japanese |
 | Transcript repair | yes | — | — | — |
-| Regression test per guard | 42 cases | yes | — | — |
 
-They complement each other; use a destructive-command guard next to this kit.
+Use a destructive-command guard alongside this kit: they cover different failures.
 
 ## FAQ
 
-**Will a guard block something legitimate?** Each guard has good cases in `tests/cases.json` that must pass untouched. If you hit a false positive, add the command as a good case in a PR. Meanwhile, `# HOUSE_RULES_OVERRIDE=<reason>` lets one command through and logs it.
+**Will a guard block something legitimate?** Every guard has "must pass" cases next to its "must block" cases in `tests/cases.json`. Hit a false positive? Add it as a case in a PR; meanwhile the override marker lets one command through.
 
-**Does it slow sessions down?** Each hook is a short Python process with a 10-second timeout and no network access.
+**Is the 200 lines / 25 KB limit real?** Yes. The [Claude Code memory docs](https://code.claude.com/docs/en/memory) state that the first 200 lines or 25 KB of `MEMORY.md`, whichever comes first, load at session start.
 
-**Windows?** The hooks use `fcntl`; use WSL. Contributions for native Windows are welcome.
+**Can I rename the memory headings?** Yes, in `~/.claude/house-rules/config.json` (`memory.recent_heading`, file names and limits).
 
-**Where is state kept?** `~/.claude/house-rules/state/` (or `$HOUSE_RULES_HOME`): per-session "already sent" records, memory backups and the override log.
+**Windows?** The hooks use `fcntl`; run Claude Code under WSL.
 
-**Is the 200 lines / 25 KB limit real?** Yes, from the Claude Code memory documentation: the first 200 lines or 25 KB of `MEMORY.md`, whichever comes first, load at session start.
+## Testing
+
+`python3 tests/run_tests.py` feeds every hook the JSON Claude Code would send: 42 recorded good and bad cases, plus memory, transcript and inbox tests.
 
 ## License
 
-MIT. Part of [tj-nova-labs](https://github.com/tj-nova-labs): [paipan](https://github.com/tj-nova-labs/paipan) · [ship-gates](https://github.com/tj-nova-labs/ship-gates) · [app-review-preflight](https://github.com/tj-nova-labs/app-review-preflight) · [web-sentinel](https://github.com/tj-nova-labs/web-sentinel).
+MIT.

@@ -2,10 +2,18 @@
 # Install claude-code-house-rules into ~/.claude/house-rules (or $HOUSE_RULES_HOME).
 #   ./install.sh                 copy hooks and tools, create config.json and RULES.md if missing
 #   ./install.sh --settings      also merge the hooks into ~/.claude/settings.json (a backup is kept)
+#   ./install.sh --dry-run       show what would be copied and merged, change nothing
 set -euo pipefail
 SRC="$(cd "$(dirname "$0")" && pwd)"
 DEST="${HOUSE_RULES_HOME:-$HOME/.claude/house-rules}"
 command -v python3 >/dev/null || { echo "python3 is required"; exit 1; }
+if [ "${1:-}" = "--dry-run" ]; then
+  echo "would copy $(ls "$SRC"/hooks/*.py | wc -l | tr -d ' ') hooks and $(ls "$SRC"/tools/*.py | wc -l | tr -d ' ') tools to $DEST"
+  [ -f "$DEST/config.json" ] || echo "would create $DEST/config.json and $DEST/RULES.md from examples/"
+  echo "would merge these hook groups into $HOME/.claude/settings.json (only with --settings):"
+  python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["hooks"]; [print("  %-17s %s" % (e, h["command"].split("/")[-1])) for e,g in d.items() for x in g for h in x["hooks"]]' "$SRC/examples/settings.json"
+  exit 0
+fi
 mkdir -p "$DEST/hooks" "$DEST/tools" "$DEST/state"
 cp "$SRC"/hooks/*.py "$DEST/hooks/"
 cp "$SRC"/tools/*.py "$DEST/tools/"

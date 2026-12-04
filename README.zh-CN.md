@@ -1,55 +1,36 @@
-<p align="center"><img src="docs/hero.png" alt="claude-code-house-rules" width="100%"></p>
+<p align="center"><img src="docs/header.png" alt="claude-code-house-rules" width="100%"></p>
 
-# claude-code-house-rules · Claude Code 家规套件
+<p align="center"><b>只用 Python 标准库的 Claude Code 钩子：拦下会把会话挂死的 Bash 命令，让 MEMORY.md 始终留在 Claude Code 实际加载的范围内，规则只在话题需要时注入，坏图卡死的会话记录能修复。</b></p>
 
-**给每天开很多个 Claude Code 会话的人用的一套「家规」钩子。** 只用 Python 标准库，每一条都来自真实翻车：一条不返回的命令把会话冻住好几个小时；记忆条目悄悄掉出 Claude Code 实际加载的范围；规则太长根本没被读到；一张坏截图让整个会话永久报错。
+<p align="center"><a href="https://github.com/tj-nova-labs/claude-code-house-rules/actions/workflows/ci.yml"><img src="https://github.com/tj-nova-labs/claude-code-house-rules/actions/workflows/ci.yml/badge.svg" alt="CI"></a></p>
 
-<p align="center"><img src="docs/demo.gif" alt="claude-code-house-rules demo" width="100%"></p>
-
-
-| 组件 | 挂在哪个事件 | 干什么 |
-|---|---|---|
-| `rule_router.py` | 开会话、用户发话 | 只维护**一份** `RULES.md`，按这句话的话题只推相关小节，每节每个会话只推一次；`--test` 能量出触发词的命中、漏推、误推 |
-| `once.py` | 套在任何钩子外面 | 注入的每段话一个会话只进一次，几个钩子重复说也只算一次；系统通知类消息不触发；上下文压缩后重送一次；拦截的退出码原样放行 |
-| `memory_nest.py` | 收尾 | Claude Code 只加载 `MEMORY.md` 前 200 行或 25KB。快到线时把「Recently added」里最老的条目挪到 `MEMORY-2.md`，先备份 |
-| `memory_recall.py` | 用户发话 | 话题碰到第二册里的记忆时，把那几行带回来（支持中文二元切词），每会话一次 |
-| `no_hang_guard.py` | Bash 执行前 | 拦下前台永不返回的命令：死循环、没上限的轮询、`tail -f`、`watch`、`logs -f`、长 `sleep`、不带超时的 ssh，并给出改法；特殊情况加放行标记，会记档 |
-| `regex_guard.py` | Bash 执行前 | 长行上会灾难性回溯、或管道后面没有自己超时的 grep，先提醒 |
-| `write_verify.py` | Bash 执行后 | 命令里 `>`、`>>`、`tee` 写的文件，到底在不在、是不是空的——不管命令自己打印了什么 |
-| `language_guard.py` | 收尾 | 最后一条回复不是你设定的语言（中、日、韩、俄、英……），要求重写一次，不会死循环 |
-| `tools/transcript_repair.py` | 手动 | 坏图卡死的会话：从会话记录里去掉图片数据和错误卡片，逐行校验 JSON，先留备份 |
-| `tools/todo.py` | 手动 / 任何会话 | 跨会话的待办收件箱：谁都能记一条（带用户原话），不叫醒任何人，加文件锁 |
-
-## 五步上手
+## 上手
 
 ```bash
-git clone https://github.com/tj-nova-labs/claude-code-house-rules
-cd claude-code-house-rules
-python3 tests/run_tests.py          # 42 项好例子、坏例子回归测试
-./install.sh --settings             # 装到 ~/.claude/house-rules，并把钩子合并进 ~/.claude/settings.json（留备份）
-$EDITOR ~/.claude/house-rules/RULES.md ~/.claude/house-rules/config.json
+git clone https://github.com/tj-nova-labs/claude-code-house-rules && cd claude-code-house-rules
+python3 tools/try_hook.py no_hang_guard "tail -f /var/log/app.log"   # 不开 Claude Code 也能看钩子怎么判
+./install.sh --dry-run                                               # 先看会复制什么、合并什么
+./install.sh --settings                                              # 安装；会先备份 ~/.claude/settings.json
 ```
 
-开个新会话，用 `/hooks` 看是否已挂上。想手动挑着装，照 [examples/settings.json](examples/settings.json) 抄需要的那几个即可，每个钩子互相独立。
+<p align="center"><img src="docs/demo.gif" alt="演示" width="100%"></p>
 
-## 写规则
+## 钩子
+| 钩子 | 事件 | 干什么 |
+|---|---|---|
+| `no_hang_guard.py` | Bash 执行前 | 拦下前台永不返回的命令（`tail -f`、`watch`、`logs -f`、死循环、长 sleep、不带超时的 ssh），并告诉它该怎么改 |
+| `memory_nest.py` | 收尾 | Claude Code 只加载 MEMORY.md 前 200 行或 25KB；快到线时把指定标题下最老的条目挪到 MEMORY-2.md，先备份 |
+| `memory_recall.py` | 用户发话 | 话题碰到第二册里的记忆，把那几行带回来（支持中文） |
+| `rule_router.py` | 开会话、用户发话 | 一份 RULES.md，只推与话题相关的小节，每会话一次；`--test` 量出命中、漏推、误推 |
+| `once.py` | 套在任何钩子外 | 同一段注入一个会话只进一次；系统通知类消息不触发；压缩后重送一次 |
+| `regex_guard.py` | Bash 执行前 | 长行上会灾难性回溯、或管道后没有自己超时的 grep，先提醒 |
+| `write_verify.py` | Bash 执行后 | `>`、`>>`、`tee` 写的文件到底在不在、是不是空的 |
+| `language_guard.py` | 收尾 | 最后一条回复不是你设定的语言（中、日、韩、俄、英……）就要求重写一次 |
 
-```markdown
-## 部署
-<!-- triggers: 部署|上线|发布|回滚|deploy -->
-- 只用 scripts/deploy.sh 部署，它会留回滚点。
-```
+每次调用中位 12–13 毫秒（Apple Silicon、Python 3.9 实测，含解释器启动），不联网。
 
-触发词是不分大小写的正则；`@session-start` 的小节开会话时推，压缩后再推一次。上线前拿真实说法测一遍触发词：`rule_router.py --test 我的说法.json RULES.md`。
-
-## 语言守卫设成中文
-
-`config.json` 里写 `"language": {"code": "zh"}`。按「汉字 1 份、外文单词 2 份」算比例，代码块、命令、路径、网址不算，所以中文里夹技术词不会误拦。
-
-## 要求
-
-Python 3.9+，macOS 或 Linux（用到 `fcntl`，Windows 请用 WSL），不需要装第三方包。
+## 测试
+`python3 tests/run_tests.py`：42 个好例子、坏例子，按 Claude Code 实际发送的 JSON 喂给每个钩子。
 
 ## 许可
-
 MIT。
