@@ -1,0 +1,9 @@
+[
+ {"prompt": "please deploy the landing page", "expect": ["Deploys"]},
+ {"prompt": "roll back yesterday's release", "expect": ["Deploys"]},
+ {"prompt": "add a migration for the users table", "expect": ["Database migrations"]},
+ {"prompt": "wait for the build and then tell me", "expect": ["Waiting for things"]},
+ {"prompt": "where is the API key for the mail service", "expect": ["Secrets"]},
+ {"prompt": "rename this variable", "expect": []},
+ {"prompt": "what does this regex do?", "expect": []}
+]

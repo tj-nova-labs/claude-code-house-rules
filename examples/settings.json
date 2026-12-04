@@ -1,0 +1,28 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {"hooks": [{"type": "command", "command": "python3 ~/.claude/house-rules/hooks/once.py para python3 ~/.claude/house-rules/hooks/rule_router.py", "timeout": 10}]}
+    ],
+    "UserPromptSubmit": [
+      {"hooks": [
+        {"type": "command", "command": "python3 ~/.claude/house-rules/hooks/once.py para python3 ~/.claude/house-rules/hooks/rule_router.py", "timeout": 10},
+        {"type": "command", "command": "python3 ~/.claude/house-rules/hooks/memory_recall.py", "timeout": 10}
+      ]}
+    ],
+    "PreToolUse": [
+      {"matcher": "Bash", "hooks": [
+        {"type": "command", "command": "python3 ~/.claude/house-rules/hooks/no_hang_guard.py", "timeout": 10},
+        {"type": "command", "command": "python3 ~/.claude/house-rules/hooks/regex_guard.py", "timeout": 10}
+      ]}
+    ],
+    "PostToolUse": [
+      {"matcher": "Bash", "hooks": [{"type": "command", "command": "python3 ~/.claude/house-rules/hooks/write_verify.py", "timeout": 10}]}
+    ],
+    "Stop": [
+      {"hooks": [
+        {"type": "command", "command": "python3 ~/.claude/house-rules/hooks/language_guard.py", "timeout": 10},
+        {"type": "command", "command": "python3 ~/.claude/house-rules/hooks/memory_nest.py --apply --hook", "timeout": 20}
+      ]}
+    ]
+  }
+}
