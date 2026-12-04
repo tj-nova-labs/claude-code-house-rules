@@ -1,33 +1,45 @@
-# claude-code-house-rules
+<p align="center"><img src="docs/hero.png" alt="claude-code-house-rules — house rules for Claude Code when you run many sessions a day" width="100%"></p>
 
-**House rules for Claude Code when you run many sessions every day.** Small, stdlib-only Python hooks that came out of real incidents: sessions frozen for hours by a command that never returned, memory entries that silently fell past the part Claude Code loads, a rulebook too long to be read, a single bad screenshot that broke a session for good.
+**Small, stdlib-only hooks that keep long-running, many-session Claude Code setups responsive, informed and recoverable. Every guard ships with the real failure it was written for, as a test.**
 
-![test run](docs/demo.png)
+<p align="center"><a href="#quick-start">Quick start</a> · <a href="#whats-inside">What's inside</a> · <a href="#writing-rules">Writing rules</a> · <a href="#how-it-compares">Compare</a> · <a href="#faq">FAQ</a> · <a href="README.zh-CN.md">中文</a></p>
 
-| Piece | Event | What it does |
-|---|---|---|
-| `rule_router.py` | SessionStart, UserPromptSubmit | Keeps **one** `RULES.md`; delivers only the sections whose triggers match the prompt, each once per session. `--test` measures hits, misses and false positives of your triggers. |
-| `once.py` | wraps any hook | Each paragraph of injected context reaches a session once, even if several hooks repeat it. Skips system-event prompts. Resets after compaction. Blocking exit codes pass through. |
-| `memory_nest.py` | Stop | Claude Code loads only the first 200 lines or 25 KB of `MEMORY.md`. Before you hit that, the oldest "Recently added" entries move to `MEMORY-2.md`, with a backup. |
-| `memory_recall.py` | UserPromptSubmit | Brings tier-2 memories back when the prompt is about them (keyword scoring, CJK aware), once per session. |
-| `no_hang_guard.py` | PreToolUse (Bash) | Denies commands that never return in the foreground: `while true`, unbounded polling loops, `tail -f`, `watch`, `logs -f`, `sleep 900`, ssh without a timeout. Suggests the fix. Override marker is logged. |
-| `regex_guard.py` | PreToolUse (Bash) | Warns before greps that backtrack catastrophically on long lines or have no timeout after a pipe. |
-| `write_verify.py` | PostToolUse (Bash) | Checks that every `> file`, `>> file`, `tee file` target exists and is not empty, whatever the command echoed. |
-| `language_guard.py` | Stop | If the final reply is not in your language (zh, ja, ko, ru, en, ...), asks for a rewrite once. |
-| `tools/transcript_repair.py` | manual | Unsticks a session poisoned by an image the API cannot process: strips image payloads and error cards from the transcript, validates every line, keeps a backup. |
-| `tools/todo.py` | manual / any session | A shared "remember this for later" inbox. Any session appends with the user's exact words; nobody is woken up. File-locked. |
+<p align="center"><img src="docs/demo.gif" alt="no_hang_guard refusing tail -f, then the 42-check test suite passing" width="100%"></p>
+
+## Why
+
+Run Claude Code all day across many sessions and the same things go wrong:
+
+- a command that never returns (`tail -f`, a polling loop, an ssh without a timeout) freezes a session for hours, and you never see its output;
+- `MEMORY.md` grows past the first 200 lines or 25 KB that Claude Code actually loads, and new lessons silently disappear;
+- one long rulebook pasted into every session gets truncated or ignored;
+- one image the API cannot process breaks a session for good, because the transcript is re-sent every turn.
 
 ## Quick start
 
 ```bash
 git clone https://github.com/tj-nova-labs/claude-code-house-rules
 cd claude-code-house-rules
-python3 tests/run_tests.py          # 42 checks against recorded good and bad cases
-./install.sh --settings             # copies to ~/.claude/house-rules and merges hooks into ~/.claude/settings.json (backup kept)
-$EDITOR ~/.claude/house-rules/RULES.md ~/.claude/house-rules/config.json
+python3 tests/run_tests.py      # 42 recorded good and bad cases
+./install.sh --settings         # copies to ~/.claude/house-rules and merges the hooks into ~/.claude/settings.json (backup kept)
 ```
 
-Start a new Claude Code session; run `/hooks` to see them registered. Prefer to wire hooks by hand? Copy from [examples/settings.json](examples/settings.json) and pick only the ones you want: every hook is independent.
+Start a new session and run `/hooks` to see them. Every hook is independent: copy only the ones you want from [examples/settings.json](examples/settings.json).
+
+## What's inside
+
+| Piece | Event | What it does |
+|---|---|---|
+| `rule_router.py` | SessionStart, UserPromptSubmit | One `RULES.md`; delivers only the sections whose triggers match the prompt, each once per session. `--test` measures hits, misses and false positives. |
+| `once.py` | wraps any hook | Each paragraph of injected context reaches a session once, even when several hooks repeat it. Skips system-event prompts, resets after compaction, passes blocking exit codes through. |
+| `memory_nest.py` | Stop | Before `MEMORY.md` reaches the load limit, the oldest "Recently added" entries move to `MEMORY-2.md` (with a backup). |
+| `memory_recall.py` | UserPromptSubmit | Brings tier-2 memories back when the prompt is about them (keyword scoring, CJK aware). |
+| `no_hang_guard.py` | PreToolUse · Bash | Denies foreground commands that never return and says what to do instead. Override marker, logged. |
+| `regex_guard.py` | PreToolUse · Bash | Warns before greps that backtrack catastrophically on long lines or have no timeout after a pipe. |
+| `write_verify.py` | PostToolUse · Bash | Checks every `>`, `>>`, `tee` target exists and is not empty, whatever the command echoed. |
+| `language_guard.py` | Stop | Asks for a rewrite when the final reply is not in your language (zh, ja, ko, ru, en, ...). Never loops. |
+| `tools/transcript_repair.py` | manual | Strips undecodable images and error cards from a session transcript, validates every line, keeps a backup. |
+| `tools/todo.py` | any session | A shared "remember this for later" inbox with the user's exact words. Nobody is woken up. File-locked. |
 
 ## Writing rules
 
@@ -37,28 +49,36 @@ Start a new Claude Code session; run `/hooks` to see them registered. Prefer to 
 - Deploy only through scripts/deploy.sh; it keeps a rollback point.
 ```
 
-Triggers are case-insensitive regular expressions; `@session-start` sections are delivered at startup and once more after a compaction. Check your triggers with real phrases before trusting them:
+Triggers are case-insensitive regular expressions. `@session-start` sections are delivered at startup and once more after a compaction. Test triggers against real phrases before trusting them:
 
 ```bash
 python3 ~/.claude/house-rules/hooks/rule_router.py --test my_phrases.json ~/.claude/house-rules/RULES.md
 ```
 
-## Two-tier memory layout
-
-`MEMORY.md` keeps a pointer to tier 2 in its first lines, a high-frequency section that is never moved, and a `## Recently added` section that `memory_nest.py` trims oldest-first. `MEMORY-2.md` holds one line per memory. Every memory still lives in its own file; only the index lines move.
-
-## Configuration
-
-`~/.claude/house-rules/config.json` (see [examples/config.json](examples/config.json)): rules file and size budget, override marker, memory file names and sink limits, reply language and threshold, todo file. `HOUSE_RULES_HOME` relocates everything.
-
-## Requirements
-
-Python 3.9+, macOS or Linux (uses `fcntl`; on Windows use WSL). No third-party packages.
-
 ## How it compares
 
-[destructive_command_guard](https://github.com/Dicklesworthstone/destructive_command_guard) and [cc-safety-net](https://github.com/kenryu42/cc-safety-net) block destructive commands; [claude-code-japanese-guard](https://github.com/minorun365/claude-code-japanese-guard) does the language check for Japanese; [claude-code-infrastructure-showcase](https://github.com/diet103/claude-code-infrastructure-showcase) shows skill auto-activation. This kit covers a different layer: keeping long-running, many-session setups **responsive** (no hangs), **informed** (rules and memory that actually load) and **recoverable** (transcript repair), with a regression test for every guard.
+| | house-rules | destructive_command_guard, cc-safety-net | claude-code-japanese-guard | infrastructure showcases |
+|---|---|---|---|---|
+| Focus | hangs, memory limits, rule delivery, recovery | destructive commands | reply language (Japanese) | skill activation patterns |
+| Language guard | any script (zh, ja, ko, ru, en ...) | — | Japanese | — |
+| Memory that stays inside the load limit | yes | — | — | — |
+| Transcript repair | yes | — | — | — |
+| Regression test per guard | 42 cases | yes | — | — |
+
+They complement each other; use a destructive-command guard next to this kit.
+
+## FAQ
+
+**Will a guard block something legitimate?** Each guard has good cases in `tests/cases.json` that must pass untouched. If you hit a false positive, add the command as a good case in a PR. Meanwhile, `# HOUSE_RULES_OVERRIDE=<reason>` lets one command through and logs it.
+
+**Does it slow sessions down?** Each hook is a short Python process with a 10-second timeout and no network access.
+
+**Windows?** The hooks use `fcntl`; use WSL. Contributions for native Windows are welcome.
+
+**Where is state kept?** `~/.claude/house-rules/state/` (or `$HOUSE_RULES_HOME`): per-session "already sent" records, memory backups and the override log.
+
+**Is the 200 lines / 25 KB limit real?** Yes, from the Claude Code memory documentation: the first 200 lines or 25 KB of `MEMORY.md`, whichever comes first, load at session start.
 
 ## License
 
-MIT. 中文说明见 [README.zh-CN.md](README.zh-CN.md).
+MIT. Part of [tj-nova-labs](https://github.com/tj-nova-labs): [paipan](https://github.com/tj-nova-labs/paipan) · [ship-gates](https://github.com/tj-nova-labs/ship-gates) · [app-review-preflight](https://github.com/tj-nova-labs/app-review-preflight) · [web-sentinel](https://github.com/tj-nova-labs/web-sentinel).

@@ -1,8 +1,11 @@
+<p align="center"><img src="docs/hero.png" alt="claude-code-house-rules" width="100%"></p>
+
 # claude-code-house-rules · Claude Code 家规套件
 
 **给每天开很多个 Claude Code 会话的人用的一套「家规」钩子。** 只用 Python 标准库，每一条都来自真实翻车：一条不返回的命令把会话冻住好几个小时；记忆条目悄悄掉出 Claude Code 实际加载的范围；规则太长根本没被读到；一张坏截图让整个会话永久报错。
 
-![测试运行](docs/demo.png)
+<p align="center"><img src="docs/demo.gif" alt="claude-code-house-rules demo" width="100%"></p>
+
 
 | 组件 | 挂在哪个事件 | 干什么 |
 |---|---|---|
